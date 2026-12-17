@@ -180,12 +180,37 @@ instead:
 Open WebUI must be able to reach that address. Only addresses that start with a listed prefix are fetched, and
 redirects are refused.
 
+### Optional: keep the login alive
+
+The refresh token expires after 30 days without a Hermes reply, and the filter (plus Hermes Commands, which uses its settings) is logged out until you paste a new one. `renew_refresh_token.py` prevents that: run it once a day and it signs in to the dashboard, gets a new token and saves it into Hermes Media's settings. It also fixes a token that has already expired. It prints nothing when it works and one line when it doesn't.
+
+1. In Open WebUI, **Admin Panel › Settings › General**: turn on **API Keys**, turn on **Endpoint Restrictions** and set **Allowed Endpoints** to `/api/v1/functions/id/hermes_media/valves`. Then create an API key for an admin account (**Settings › Account › API Keys**). With the restriction on, the key can read and change Hermes Media's settings and nothing else.
+2. Copy `renew_refresh_token.py` into the Hermes scripts folder (`~/.hermes/scripts/`), put the key in a file only you can read, and create `renew_refresh_token.env` next to the script:
+
+   ```
+   HERMES_DASHBOARD_URL=http://127.0.0.1:9119
+   OPENWEBUI_URL=http://<openwebui-host>:3000
+   OPENWEBUI_API_KEY_FILE=/path/to/openwebui-api.key
+   ```
+
+   The dashboard username and password are read from Hermes's own `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` and `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD`.
+3. Schedule it as a Hermes cron job that only speaks up on failure:
+
+   ```bash
+   hermes cron create "20 4 * * *" --name "Hermes Media login renewal" \
+     --script renew_refresh_token.py --no-agent --no-wrap-response --deliver telegram
+   ```
+
+   Use any delivery target you like. Empty output sends nothing, so you only hear from it when it fails.
+
+Run it once by hand (`python3 renew_refresh_token.py`) to check: no output means the new token was saved. It runs anywhere that can reach both the dashboard and Open WebUI; outside the Hermes container, also set the two dashboard login variables in the `.env` file.
+
 ### Settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Dashboard URL | (empty) | Where the Hermes dashboard is. Change this if Hermes moves. |
-| Refresh Token | (empty) | Dashboard sign-in. The filter renews it on its own. |
+| Refresh Token | (empty) | Dashboard sign-in. The filter renews it whenever a Hermes model answers; unused for 30 days, it expires (see [Optional: keep the login alive](#optional-keep-the-login-alive)). |
 | Allowed Folders | `/opt/data/` | Only files under these folders are fetched. Comma-separated. |
 | Only This Profile's Files | On | A model wired to `/p/<profile>/v1` only gets files from that profile's folder (`/opt/data/profiles/<profile>/`); the default profile never gets other profiles' files. Turn off only if every profile belongs to the same person. |
 | Send Attachments To Hermes | On | Copies files the user attaches into the profile's folder and tells Hermes where they are, so it can open and edit the originals. Open WebUI still adds the extracted text as before. Needs the dashboard settings above. |
@@ -208,7 +233,7 @@ When a file can't be shown, the `MEDIA:` line stays in the reply with a short no
 | Note | Fix |
 | --- | --- |
 | `(media unavailable: filter not configured)` | Fill in Dashboard URL and Refresh Token (step 4). |
-| `(media unavailable: dashboard login expired)` | Run step 2 again and paste the new token. Happens after the signing secret changes, or if the Hermes model isn't used for 30 days. |
+| `(media unavailable: dashboard login expired)` | Run step 2 again and paste the new token. Happens after the signing secret changes, or if the Hermes model isn't used for 30 days. [Keep the login alive](#optional-keep-the-login-alive) prevents the second case. |
 | `(media unavailable: Hermes unreachable)` | Check Dashboard URL, that Hermes is running, and that the Open WebUI server can reach port 9119. |
 | `(media unavailable: not found)` | The file isn't on the Hermes server at that path. |
 | `(media unavailable: too large)` | Raise Max File Size, or ask Hermes for a smaller file. |
